@@ -4,7 +4,7 @@
 ## Notes-esES: Casa de subastas moderna (categorías, buscador, filtros, favoritos, vender y mis subastas) con escaneo completo y precios propios.
 ## Notes-esMX: Casa de subastas moderna (categorías, buscador, filtros, favoritos, vender y mis subastas) con escaneo completo y precios propios.
 ## Author: Creado por Don Arequipa - Líder de la Comunidad Wargames
-## Version: 1.1.1
+## Version: 1.1.2
 ## X-License: Todos los derechos reservados (ver LICENCIA.txt)
 ## IconTexture: Interface\AddOns\CasaDeSubastas\Media\Logo
 ## OptionalDeps: Auctionator, Centinela_Forever
