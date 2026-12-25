@@ -11,6 +11,10 @@ Sustituye la casa de subastas de siempre por una ventana moderna, con precios gu
 > [!NOTE]
 > **[Descargar la versión 1.1.1](https://github.com/kiljaiden/CasaDeSubastas/releases/latest)**
 
+<p align="center">
+  <img src="captura.png" alt="Casa de Subastas en el juego" width="900">
+</p>
+
 ## Funciones
 
 ### Comprar
