@@ -17,22 +17,6 @@ local PAGE = 50
 
 local driver = CreateFrame("Frame")
 driver:Hide()
--- (2.0) la rueda de «buscando» sigue al motor: antes, al empezar otra búsqueda, la anterior la escondía
-driver:SetScript("OnShow", function() if Q.onBusy then Q.onBusy(true) end end)
-driver:SetScript("OnHide", function() if Q.onBusy then Q.onBusy(false) end end)
-
--- huella de la página cargada: el servidor avisa también cuando solo llegan nombres de vendedores,
--- y ese aviso no trae la página nueva
-local function Huella()
-	local n, total = GetNumAuctionItems("list")
-	local t = { n or 0, total or 0 }
-	for i = 1, math.min(n or 0, 50), 7 do
-		local name, _, count, _, _, _, minBid, _, buyout = GetAuctionItemInfo("list", i)
-		t[#t + 1] = tostring(name) .. ":" .. tostring(count) .. ":" .. tostring(minBid) .. ":" .. tostring(buyout)
-	end
-	return table.concat(t, ";")
-end
-Q.Huella = Huella
 
 function Q:Busy() return self.job ~= nil end
 
@@ -62,7 +46,6 @@ local function Send(j)
 	local p = j.list[j.li]
 	local name = p.name or ""
 	if #name > 63 then name = name:sub(1, 63) end
-	j.huella = Huella()
 	QueryAuctionItems(name, p.minNivel or "", p.maxNivel or "", nil, p.clase, p.subclase, j.page, p.usables and 1 or nil, p.calidad, false)
 	j.state = "wait"
 	j.sentAt = GetTime()
@@ -97,7 +80,6 @@ local function ReadPage(j, force)
 	local p = j.list[j.li]
 	local batch, total = GetNumAuctionItems("list")
 	local out, faltan = {}, false
-	local sinDueno = false
 	local exact = p.exacto and p.name and p.name:lower()
 	for i = 1, batch do
 		local name, tex, count, quality, canUse, level, minBid, minInc, buyout, bid, highBidder, owner, saleStatus = GetAuctionItemInfo("list", i)
@@ -110,7 +92,6 @@ local function ReadPage(j, force)
 			if ok and p.soloCompra and (not buyout or buyout == 0) then ok = false end
 			if buyout and buyout > 0 and A.Registrar then A.Registrar(name, buyout / math.max(1, count or 1)) end
 			if ok then
-				if not owner then sinDueno = true end
 				out[#out + 1] = {
 					name = name, tex = tex, count = count or 1, quality = quality or 1, canUse = canUse, level = level,
 					minBid = minBid or 0, minInc = minInc or 0, buyout = buyout or 0, bid = bid or 0,
@@ -121,8 +102,6 @@ local function ReadPage(j, force)
 		end
 	end
 	if faltan and not force then return nil end
-	-- al vender o comprar importa de quién es cada una: se espera un poco a que lleguen los nombres
-	if sinDueno and j.duenos and j.retries < 3 then return nil end
 	return out, total or 0
 end
 
@@ -134,10 +113,6 @@ driver:SetScript("OnUpdate", function(self, el)
 	elseif j.state == "read" then
 		j.readWait = (j.readWait or 0) - el
 		if j.readWait > 0 then return end
-		if GetTime() - j.sentAt < ((j.page > 0 or j.li > 1) and 2 or 0.6) and Huella() == j.huella then
-			j.readWait = 0.1   -- sigue siendo la página de antes
-			return
-		end
 		local entries, total = ReadPage(j, j.retries >= 6)
 		if not entries then
 			j.retries = j.retries + 1
@@ -182,7 +157,6 @@ function Q:Locate(target, callback, onProgress)
 	self:Start({
 		list = { { name = target.name, exacto = true } },
 		maxPages = 30,
-		duenos = true,
 		onProgress = onProgress,
 		onPage = function(entries)
 			for _, e in ipairs(entries) do

@@ -1,7 +1,7 @@
 --[[ Casa de Subastas - Buy.lua: pestaña Comprar (categorías, buscador, filtros, resultados, favoritos y detalle) ]]
 local _, ns = ...
 local A = ns.A
-local W, F = A.W, A.F
+local W = A.W
 local M = A.MEDIA
 local Q = A.Query
 
@@ -13,7 +13,7 @@ local RAREZAS = {
 	{ q = 4, t = "Épico" }, { q = 5, t = "Legendario" }, { q = 6, t = "Artefacto" }, { q = 7, t = "Reliquia" },
 }
 
-local TIP = "Escribe un nombre o elige una categoría de la izquierda.\n\n|cffc0b090Clic derecho en un objeto lo hace favorito: con la estrella ves todos tus favoritos con su precio.|r"
+local TIP = "Consejo: haz clic derecho en un objeto para convertirlo en favorito.\nLos favoritos aparecen al instante, con su precio guardado, al pulsar la estrella."
 
 -- ---------------------------------------------------------------- estado
 
@@ -21,7 +21,6 @@ local cats, expanded, selCat = nil, {}, nil      -- selCat = { clase, subclase }
 local groups, byKey = {}, {}
 local sortKey, sortAsc = "precio", true
 local ui = {}
-local detail = {}                                -- piezas de la vista de un objeto
 
 local function Unit(e) return (e.buyout and e.buyout > 0) and (e.buyout / e.count) or nil end
 
@@ -74,18 +73,12 @@ end
 
 local function SortGroups()
 	local k, asc = sortKey, sortAsc
-	for _, g in ipairs(groups) do
-		local previo
-		g.mercado, previo = A.PrecioMercado(g.name)
-		g.dif = previo and not g.fromDB and g.minUnit and (g.minUnit / g.mercado - 1) * 100 or nil
-	end
 	table.sort(groups, function(a, b)
 		local va, vb
 		if k == "nombre" then va, vb = a.name or "", b.name or ""
 		elseif k == "disponible" then va, vb = a.avail or 0, b.avail or 0
-		elseif k == "nivel" then va, vb = a.level or 0, b.level or 0
 		else
-			if k == "dif" then va, vb = a.dif, b.dif else va, vb = a.minUnit, b.minUnit end
+			va, vb = a.minUnit, b.minUnit
 			if not va and not vb then return (a.name or "") < (b.name or "") end
 			if not va then return false end
 			if not vb then return true end
@@ -93,14 +86,13 @@ local function SortGroups()
 		if va == vb then return (a.name or "") < (b.name or "") end
 		if asc then return va < vb else return va > vb end
 	end)
-	ui.tabla:SetSort(sortKey, sortAsc)
+	ui.header:SetSort(sortKey, sortAsc)
 end
 
 local function ShowGroups(keepScroll)
 	SortGroups()
 	ui.list:SetData(groups, keepScroll)
 	if #groups == 0 then ui.empty:Show() else ui.empty:Hide() end
-	ui.emblema[#groups == 0 and "Show" or "Hide"](ui.emblema)
 end
 
 local function ResetResults()
@@ -135,6 +127,7 @@ function B.Search(list, maxPages, texto)
 	ResetResults()
 	ShowGroups()
 	ui.empty:SetText("Buscando...")
+	ui.spinner:Show()
 	Q:Start({
 		list = list,
 		maxPages = maxPages,
@@ -144,11 +137,8 @@ function B.Search(list, maxPages, texto)
 			ShowGroups(true)
 		end,
 		onDone = function(cancelled)
-			if cancelled then
-				A.SetStatus("Búsqueda cancelada.", { 0.8, 0.8, 0.8 })
-				ui.empty:SetText(TIP)
-				return
-			end
+			ui.spinner:Hide()
+			if cancelled then A.SetStatus("Búsqueda cancelada.", { 0.8, 0.8, 0.8 }); return end
 			local n = 0
 			for _, g in ipairs(groups) do n = n + #g.auctions end
 			A.SetStatus(n .. " subastas de " .. #groups .. " objetos" .. (texto and (" · " .. texto) or ""), { 0.6, 1, 0.6 })
@@ -186,13 +176,14 @@ local function ShowFavorites()
 	end
 	A.SetStatus("Favoritos: precios guardados. Buscando los actuales...")
 	if A.abierta then
+		ui.spinner:Show()
 		Q:Start({
 			list = list, maxPages = 3,
 			onProgress = function(t) A.SetStatus(t) end,
 			onPage = function(entries) AddEntries(entries); ShowGroups(true) end,
 			onDone = function(cancelled)
-				if cancelled then return end   -- la lista ya puede ser de otra búsqueda
-				A.SetStatus("Favoritos actualizados.", { 0.6, 1, 0.6 })
+				ui.spinner:Hide()
+				if not cancelled then A.SetStatus("Favoritos actualizados.", { 0.6, 1, 0.6 }) end
 				ShowGroups(true)
 			end,
 		})
@@ -209,11 +200,11 @@ local function ToggleFavorite(g)
 		A.Print(g.name .. " añadido a favoritos.")
 	end
 	ui.list:Refresh()
-	if detail.group == g then B.PintaEstrella() end
 end
 
 -- ---------------------------------------------------------------- detalle de un objeto
 
+local detail = {}
 local ready = nil   -- subasta localizada y lista para confirmar
 
 local function DetailRows(g)
@@ -230,9 +221,8 @@ local function DetailRows(g)
 end
 
 local function NextBid(e)
-	local n = (e.bid and e.bid > 0) and e.bid + (e.minInc or 0) or e.minBid
-	if e.buyout > 0 and n > e.buyout then n = e.buyout end   -- nunca por encima del precio de compra
-	return n
+	if e.bid and e.bid > 0 then return e.bid + (e.minInc or 0) end
+	return e.minBid
 end
 
 local function UpdateDetailButtons()
@@ -286,7 +276,6 @@ local function Act(action)
 	local amount = (action == "buy") and e.buyout or NextBid(e)
 	if amount > GetMoney() then A.SetStatus("No tienes dinero suficiente.", { 1, 0.4, 0.4 }); return end
 	if ready and ready.entry == e and ready.action == action and Q:StillThere(e) then
-		A.pedido = GetTime()
 		PlaceAuctionBid("list", e.index, amount)
 		A.SetStatus((action == "buy" and "Comprado: " or "Puja hecha: ") .. e.count .. " × " .. e.name .. " por " .. A.Money(amount), { 0.6, 1, 0.6 })
 		PlaySound("LOOTWINDOWCOINSOUND")
@@ -323,12 +312,9 @@ function B.OpenDetail(g)
 	local r, gg, b = A.QualityColor(g.quality)
 	detail.name:SetText(g.name or "")
 	detail.name:SetTextColor(r, gg, b)
-	detail.borde:SetVertexColor(r * 0.85, gg * 0.85, b * 0.85, 1)
-	B.PintaEstrella()
 	local mp = A.PrecioMercado(g.name)
-	detail.market:SetText("Mercado: " .. A.Money(mp, true) .. "\nMás barato: " .. A.Money(g.minUnit, true))
+	detail.market:SetText("Mercado: " .. A.Money(mp, true) .. "     Más barato ahora: " .. A.Money(g.minUnit, true))
 	detail.spark:SetValues(A.Historial(g.name, 14))
-	ui.filterPanel:Hide()
 	ui.results:Hide()
 	detail.frame:Show()
 	RefreshDetail()
@@ -336,11 +322,9 @@ function B.OpenDetail(g)
 end
 
 function B.CloseDetail()
+	if detail.frame then detail.frame:Hide() end
+	if ui.results then ui.results:Show() end
 	ready = nil
-	if not detail.frame:IsShown() then return end
-	detail.frame:Hide()
-	ui.results:Show()
-	ShowGroups(true)   -- lo comprado o actualizado en el detalle cambia el precio y la cantidad de la lista
 end
 
 -- Vuelve a buscar solo este objeto
@@ -348,10 +332,10 @@ function B.RefreshItem()
 	local g = detail.group
 	if not g or not A.abierta then return end
 	g.auctions, g.avail, g.minUnit, g.fromDB = {}, 0, nil, nil
-	detail.list.selected = nil
 	RefreshDetail()
+	ui.spinner:Show()
 	Q:Start({
-		list = { { name = g.name, exacto = true } }, maxPages = 20, duenos = true,
+		list = { { name = g.name, exacto = true } }, maxPages = 20,
 		onProgress = function(t) A.SetStatus(t) end,
 		onPage = function(entries)
 			for _, e in ipairs(entries) do
@@ -362,12 +346,12 @@ function B.RefreshItem()
 					if u and (not g.minUnit or u < g.minUnit) then g.minUnit = u end
 				end
 			end
-			if detail.group == g then RefreshDetail() end
+			RefreshDetail()
 		end,
-		onDone = function(cancelled)
-			if cancelled or detail.group ~= g then return end
+		onDone = function()
+			ui.spinner:Hide()
 			A.SetStatus(#g.auctions .. " subastas de " .. g.name, { 0.6, 1, 0.6 })
-			detail.market:SetText("Mercado: " .. A.Money(A.PrecioMercado(g.name), true) .. "\nMás barato: " .. A.Money(g.minUnit, true))
+			detail.market:SetText("Mercado: " .. A.Money(A.PrecioMercado(g.name), true) .. "     Más barato ahora: " .. A.Money(g.minUnit, true))
 			RefreshDetail()
 		end,
 	})
@@ -378,91 +362,89 @@ end
 local function BuildFilterPanel(v, anchor)
 	local p = CreateFrame("Frame", "CasaDeSubastasFiltro", v)
 	p:SetFrameStrata("DIALOG")
-	p:SetWidth(236)
-	p:SetPoint("TOPRIGHT", anchor, "BOTTOMRIGHT", 0, -4)
+	p:SetWidth(200); p:SetHeight(340)
+	p:SetPoint("TOPLEFT", anchor, "BOTTOMLEFT", 0, -2)
 	p:EnableMouse(true)
 	p:Hide()
-	W.Ventanita(p)
+	local bg = p:CreateTexture(nil, "BACKGROUND")
+	bg:SetTexture(0.03, 0.035, 0.07, 0.97); bg:SetAllPoints(p)
+	W.MetalBorder(p, 4)
 
-	local X, y = 24, -24
+	local y = -12
 	local function label(t)
-		local fs = W.Text(p, "GameFontNormal")
-		fs:SetPoint("TOPLEFT", X, y); fs:SetText(t)
-		y = y - 20
+		local fs = W.Text(p, "GameFontNormalSmall")
+		fs:SetPoint("TOPLEFT", 12, y); fs:SetText(t)
+		y = y - 16
+		return fs
 	end
-	label("Nivel necesario")
+	label("Rango de niveles")
 	local f = A.db.filtro
-	local minE = W.Edit(p, 62, 26, true); minE:SetPoint("TOPLEFT", X, y); minE:SetMaxLetters(2)
-	local dash = W.Text(p, "GameFontHighlight"); dash:SetPoint("LEFT", minE, "RIGHT", 8, 0); dash:SetText("a")
-	local maxE = W.Edit(p, 62, 26, true); maxE:SetPoint("LEFT", dash, "RIGHT", 8, 0); maxE:SetMaxLetters(2)
+	local minE = W.Edit(p, 46, 22, true); minE:SetPoint("TOPLEFT", 12, y); minE:SetMaxLetters(2)
+	local dash = W.Text(p, "GameFontHighlight"); dash:SetPoint("LEFT", minE, "RIGHT", 4, 0); dash:SetText("-")
+	local maxE = W.Edit(p, 46, 22, true); maxE:SetPoint("LEFT", dash, "RIGHT", 4, 0); maxE:SetMaxLetters(2)
 	minE:SetScript("OnTextChanged", function(self) f.minNivel = tonumber(self:GetText()); B.UpdateReset() end)
 	maxE:SetScript("OnTextChanged", function(self) f.maxNivel = tonumber(self:GetText()); B.UpdateReset() end)
 	minE:SetScript("OnEnterPressed", DoSearch); maxE:SetScript("OnEnterPressed", DoSearch)
-	minE:SetScript("OnTabPressed", function() maxE:SetFocus() end); maxE:SetScript("OnTabPressed", function() minE:SetFocus() end)
-	y = y - 36
+	ui.minE, ui.maxE = minE, maxE
+	y = y - 30
 
-	local checks, qChecks = {}, {}
+	local checks = {}
 	local function check(key, text)
 		local c = W.Check(p, "CasaDeSubastasFiltro_" .. key, text, function(self) f[key] = self:GetChecked() and true or false; B.UpdateReset() end)
-		c:SetPoint("TOPLEFT", X, y)
+		c:SetPoint("TOPLEFT", 8, y)
 		checks[key] = c
-		y = y - 23
+		y = y - 20
 	end
-	check("usables", "Solo lo que puedo usar")
+	check("usables", "Solo utilizables")
 	check("soloCompra", "Solo con precio de compra")
-	y = y - 8
-	label("Calidad")
-	for i, q in ipairs(RAREZAS) do
-		local c = W.Check(p, "CasaDeSubastasFiltro_Q" .. i, q.t, function(self) f.calidades[i] = self:GetChecked() and true or false; B.UpdateReset() end)
-		c:SetPoint("TOPLEFT", X + ((i - 1) % 2) * 96, y)
-		c.label:SetTextColor(A.QualityColor(q.q))
-		c:SetHitRectInsets(0, -70, 0, 0)
-		qChecks[i] = c
-		if i % 2 == 0 then y = y - 23 end
+	y = y - 6
+	label("Rareza")
+	ui.qChecks = {}
+	for i, r in ipairs(RAREZAS) do
+		local c = W.Check(p, "CasaDeSubastasFiltro_Q" .. i, r.t, function(self) f.calidades[i] = self:GetChecked() and true or false; B.UpdateReset() end)
+		c:SetPoint("TOPLEFT", 8, y)
+		local cr, cg, cb = A.QualityColor(r.q)
+		c.label:SetTextColor(cr, cg, cb)
+		ui.qChecks[i] = c
+		y = y - 18
 	end
-	y = y - 10
-	local limpiar = W.Button(p, "Quitar filtros", 188, 24, "oscuro")
-	limpiar:SetPoint("TOPLEFT", X, y); limpiar:SetScript("OnClick", B.QuitarFiltros)
-	y = y - 30
-	local scan = W.Button(p, "Escaneo completo", 188, 24, "rojo")
-	scan:SetPoint("TOPLEFT", X, y)
-	scan:SetScript("OnClick", function() p:Hide(); A.EscaneoCompleto() end)
-	A.Ayuda(scan, "Escaneo completo", "Lee toda la casa de subastas y guarda los precios (el rápido, una vez cada 15 minutos; si no, por páginas). Así los favoritos, la venta y los consejos de precio usan datos al día.")
-	p:SetHeight(-y + 48)
+	y = y - 8
+	local scan = W.Button(p, "Escaneo completo", 176, 22, "oscuro")
+	scan:SetPoint("TOPLEFT", 12, y)
+	scan:SetScript("OnClick", function()
+		p:Hide()
+		A.EscaneoCompleto()
+	end)
+	scan:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:AddLine("Escaneo completo")
+		GameTooltip:AddLine("Lee toda la casa de subastas y guarda los precios (el rápido, una vez cada 15 minutos; si no, por páginas). Así los favoritos, la venta y los consejos de precio usan datos al día.", 1, 1, 1, true)
+		GameTooltip:Show()
+	end)
+	scan:SetScript("OnLeave", GameTooltip_Hide)
+	p:SetHeight(-y + 34)
 
 	p:SetScript("OnShow", function()
 		minE:SetText(f.minNivel and tostring(f.minNivel) or "")
 		maxE:SetText(f.maxNivel and tostring(f.maxNivel) or "")
 		checks.usables:SetChecked(f.usables)
 		checks.soloCompra:SetChecked(f.soloCompra)
-		for i, c in ipairs(qChecks) do c:SetChecked(f.calidades[i]) end
+		for i, c in ipairs(ui.qChecks) do c:SetChecked(f.calidades[i]) end
 	end)
 	return p
 end
 
-function B.QuitarFiltros()
-	local f = A.db.filtro
-	f.minNivel, f.maxNivel, f.usables, f.soloCompra = nil, nil, false, false
-	for i = 1, #RAREZAS do f.calidades[i] = true end
-	if ui.filterPanel:IsShown() then ui.filterPanel:Hide(); ui.filterPanel:Show() end
-	B.UpdateReset()
-end
-
 function B.UpdateReset()
-	if not ui.reset then return end
 	if FiltroActivo() then ui.reset:Show() else ui.reset:Hide() end
-	ui.filt:SetElegido(FiltroActivo())
 end
 
 local function BuildCategoryRow(r)
-	r.zebra:Hide()
-	r.cat = r:CreateTexture(nil, "BACKGROUND")
-	F.Put(r.cat, "cat"); r.cat:SetPoint("TOPLEFT", 0, 1); r.cat:SetPoint("BOTTOMRIGHT", 0, -1)
+	r.cat = W.Slice3(r, M .. "cat", 10, 16 / 256, "BORDER")
 	r.text = W.Text(r, "GameFontNormal")
-	r.text:SetHeight(14)
-	r.signo = r:CreateTexture(nil, "ARTWORK")
-	r.signo:SetWidth(18); r.signo:SetHeight(18)
-	r.signo:SetPoint("RIGHT", -8, 0)
+	r.text:SetPoint("LEFT", 10, 1); r.text:SetPoint("RIGHT", -18, 1)
+	r.arrow = r:CreateTexture(nil, "OVERLAY")
+	r.arrow:SetTexture(M .. "flecha"); r.arrow:SetWidth(10); r.arrow:SetHeight(10)
+	r.arrow:SetPoint("RIGHT", -8, 0)
 	r:SetScript("OnClick", function(self)
 		local d = self.data
 		if not d then return end
@@ -476,60 +458,102 @@ local function BuildCategoryRow(r)
 		end
 		PlaySound("igMainMenuOptionCheckBoxOn")
 		ui.cats:SetData(CatRows(), true)
-		-- (2.0) al quitar la categoría y sin nada escrito no se pide la casa entera
-		if selCat or ui.search:GetText() ~= "" then DoSearch() end
+		DoSearch()
 	end)
 end
 
 local function UpdateCategoryRow(r, d)
 	local sel = IsSelectedCat(d)
+	r.cat:SetFile(M .. (sel and "cat_sel" or "cat"))
 	r.text:SetText(d.name)
-	r.text:ClearAllPoints(); r.text:SetPoint("LEFT", d.nivel == 0 and 14 or 28, 0); r.text:SetPoint("RIGHT", -28, 0)
+	r.sel:Hide()
 	if d.nivel == 0 then
+		r.text:SetPoint("LEFT", 10, 1)
 		r.text:SetFontObject(GameFontNormal)
-		r.cat:Show()
-		if d.tieneSubs then F.Put(r.signo, expanded[d.clase] and "menos" or "mas"); r.signo:Show() else r.signo:Hide() end
+		r.cat:SetColor(1, 1, 1)
+		if d.tieneSubs then
+			r.arrow:Show()
+			-- abierta: flecha girada hacia abajo
+			if expanded[d.clase] then r.arrow:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0) else r.arrow:SetTexCoord(0, 1, 0, 1) end
+		else
+			r.arrow:Hide()
+		end
 	else
+		r.text:SetPoint("LEFT", 22, 1)
 		r.text:SetFontObject(GameFontHighlightSmall)
-		r.cat:Hide(); r.signo:Hide()
+		r.cat:SetColor(0.75, 0.75, 0.75)
+		r.arrow:Hide()
 	end
-	if sel then ui.cats.selected = d end
-	if sel then r.text:SetTextColor(1, 1, 1) elseif d.nivel == 0 then r.text:SetTextColor(1, 0.82, 0) else r.text:SetTextColor(0.85, 0.8, 0.72) end
+	if sel then r.text:SetTextColor(1, 1, 1) elseif d.nivel == 0 then r.text:SetTextColor(1, 0.82, 0) end
 end
 
 local function BuildResultRow(r)
+	r.price = W.Text(r, "GameFontHighlight")
+	r.price:SetPoint("LEFT", 8, 6); r.price:SetWidth(150)
+	r.db = W.Text(r, "GameFontDisableSmall")
+	r.db:SetPoint("LEFT", 8, -8); r.db:SetWidth(150)
+	r.iconBtn = CreateFrame("Frame", nil, r)
+	r.iconBtn:SetWidth(30); r.iconBtn:SetHeight(30)
+	r.iconBtn:SetPoint("LEFT", 158, 0)
+	r.icon = r.iconBtn:CreateTexture(nil, "ARTWORK")
+	r.icon:SetAllPoints(r.iconBtn); r.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+	r.iconBorder = r.iconBtn:CreateTexture(nil, "OVERLAY")
+	r.iconBorder:SetTexture(A.WHITE); r.iconBorder:SetPoint("TOPLEFT", -1, 1); r.iconBorder:SetPoint("BOTTOMRIGHT", 1, -1)
+	r.iconBorder:SetDrawLayer("BACKGROUND")
+	r.name = W.Text(r, "GameFontNormal")
+	r.name:SetPoint("LEFT", r.iconBtn, "RIGHT", 8, 6); r.name:SetPoint("RIGHT", r, "RIGHT", -120, 6)
+	r.info = W.Text(r, "GameFontDisableSmall")
+	r.info:SetPoint("LEFT", r.iconBtn, "RIGHT", 8, -8); r.info:SetPoint("RIGHT", r, "RIGHT", -120, -8)
+	r.star = r:CreateTexture(nil, "OVERLAY")
+	r.star:SetTexture(M .. "estrella_on"); r.star:SetWidth(14); r.star:SetHeight(14)
+	r.star:SetPoint("TOPLEFT", r.iconBtn, "TOPLEFT", -5, 5)
+	r.avail = W.Text(r, "GameFontHighlight")
+	r.avail:SetPoint("RIGHT", -12, 0); r.avail:SetJustifyH("RIGHT")
 	r:SetScript("OnClick", function(self, button)
 		local g = self.data
 		if not g then return end
 		if button == "RightButton" then ToggleFavorite(g); return end
 		if IsModifiedClick("CHATLINK") and g.link then ChatEdit_InsertLink(g.link); return end
 		if IsModifiedClick("DRESSUP") and g.link then DressUpItemLink(g.link); return end
-		PlaySound("igMainMenuOptionCheckBoxOn")
 		B.OpenDetail(g)
 	end)
+	r:SetScript("OnEnter", function(self)
+		local g = self.data
+		if g and g.link then
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetHyperlink(g.link)
+			GameTooltip:Show()
+		end
+	end)
+	r:SetScript("OnLeave", GameTooltip_Hide)
 end
 
 local function UpdateResultRow(r, g)
-	local n = #g.auctions
-	W.Objeto(r, g.tex, g.name, g.quality, g.fromDB and "precio guardado" or (n .. (n == 1 and " subasta" or " subastas")))
-	r.c[1]:SetText(g.minUnit and A.Money(g.minUnit, true) or "|cffa0a0a0Solo puja|r")
-	r.c[3]:SetText(g.level and g.level > 0 and g.level or "|cff806a50—|r")
-	r.c[4]:SetText(A.Dif(g.dif))
-	r.c[5]:SetText(g.fromDB and "|cff806a50—|r" or (g.avail or 0))
+	r.icon:SetTexture(g.tex or "Interface\\Icons\\INV_Misc_QuestionMark")
+	local cr, cg, cb = A.QualityColor(g.quality)
+	r.iconBorder:SetVertexColor(cr * 0.8, cg * 0.8, cb * 0.8, 1)
+	r.name:SetText(g.name or "?")
+	r.name:SetTextColor(cr, cg, cb)
+	if g.minUnit then r.price:SetText(A.Money(g.minUnit, true)) else r.price:SetText("|cffa0a0a0Solo puja|r") end
+	local mp = A.PrecioMercado(g.name)
+	if g.fromDB then
+		r.db:SetText("según el mercado")
+		r.avail:SetText("|cff808080—|r")
+		r.info:SetText(g.level and ("Nivel " .. g.level) or "")
+	else
+		local txt = ""
+		if mp and g.minUnit then
+			local pct = math.floor((g.minUnit / mp - 1) * 100 + 0.5)
+			if pct <= -5 then txt = "|cff40ff40" .. pct .. "% vs. mercado|r"
+			elseif pct >= 5 then txt = "|cffff6040+" .. pct .. "% vs. mercado|r"
+			else txt = "precio normal" end
+		end
+		r.db:SetText(txt)
+		r.avail:SetText(g.avail or 0)
+		local n = #g.auctions
+		r.info:SetText((g.level and g.level > 0 and ("Nivel " .. g.level .. " · ") or "") .. n .. (n == 1 and " subasta" or " subastas"))
+	end
 	if A.db.favoritos[g.key] then r.star:Show() else r.star:Hide() end
-end
-
---- «−12 %» en verde (más barato que el mercado), «+30 %» en rojo.
-function A.Dif(d)
-	if not d then return "|cff806a50—|r" end
-	local p = math.floor(d + 0.5)
-	if p <= -5 then return "|cff40ff40" .. p .. " %|r" elseif p >= 5 then return "|cffff7050+" .. (p > 999 and ">999" or p) .. " %|r" end
-	return "|cffc0c0c0normal|r"
-end
-
-function B.PintaEstrella()
-	local g = detail.group
-	detail.fav.icon:SetTexture(M .. (g and A.db.favoritos[g.key] and "estrella_on" or "estrella"))
 end
 
 local function BuildDetail(parent)
@@ -538,159 +562,163 @@ local function BuildDetail(parent)
 	d:Hide()
 	detail.frame = d
 
-	-- tarjeta del objeto
-	local card = CreateFrame("Frame", nil, d)
-	card:SetPoint("TOPLEFT"); card:SetPoint("TOPRIGHT"); card:SetHeight(72)
-	W.Inset(card, 0.92)
-	local back = W.Button(card, "Volver", 84, 26, "oscuro")
-	back:SetPoint("LEFT", 14, 0)
+	local back = W.Button(d, "< Volver", 84, 24, "oscuro")
+	back:SetPoint("TOPLEFT", 4, -4)
 	back:SetScript("OnClick", function() B.CloseDetail() end)
 
-	local ib = CreateFrame("Button", nil, card)
-	ib:SetWidth(46); ib:SetHeight(46)
-	ib:SetPoint("LEFT", back, "RIGHT", 16, 0)
-	detail.borde = ib:CreateTexture(nil, "BACKGROUND")
-	detail.borde:SetTexture(A.WHITE); detail.borde:SetPoint("TOPLEFT", -1, 1); detail.borde:SetPoint("BOTTOMRIGHT", 1, -1)
+	local ib = CreateFrame("Button", nil, d)
+	ib:SetWidth(40); ib:SetHeight(40)
+	ib:SetPoint("TOPLEFT", back, "TOPRIGHT", 12, 6)
 	detail.icon = ib:CreateTexture(nil, "ARTWORK")
 	detail.icon:SetAllPoints(ib); detail.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
 	ib:SetScript("OnEnter", function(self)
 		if detail.group and detail.group.link then GameTooltip:SetOwner(self, "ANCHOR_RIGHT"); GameTooltip:SetHyperlink(detail.group.link); GameTooltip:Show() end
 	end)
 	ib:SetScript("OnLeave", GameTooltip_Hide)
-	ib:SetScript("OnClick", function()
-		local l = detail.group and detail.group.link
-		if l and IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(l) elseif l and IsModifiedClick("DRESSUP") then DressUpItemLink(l) end
-	end)
+	ib:SetScript("OnClick", function() if detail.group and detail.group.link and IsModifiedClick("CHATLINK") then ChatEdit_InsertLink(detail.group.link) end end)
 
-	local refresh = W.Button(card, "Actualizar", 104, 26, "oscuro")
-	refresh:SetPoint("RIGHT", -14, 0)
-	refresh:SetScript("OnClick", function() B.RefreshItem() end)
-	detail.fav = W.IconButton(card, 26, M .. "estrella", 18)
-	detail.fav:SetPoint("RIGHT", refresh, "LEFT", -10, 0)
-	detail.fav:SetScript("OnClick", function() ToggleFavorite(detail.group) end)
-	A.Ayuda(detail.fav, "Favorito", "Añade o quita este objeto de tus favoritos.")
-	detail.spark = W.Spark(card, 96, 34, 14)
-	detail.spark:SetPoint("RIGHT", detail.fav, "LEFT", -16, 0)
-	detail.market = W.Text(card, "GameFontHighlightSmall")
-	detail.market:SetPoint("RIGHT", detail.spark, "LEFT", -16, 0)
-	detail.market:SetJustifyH("RIGHT")
-
-	detail.name = W.Text(card, "GameFontNormalLarge")
-	detail.name:SetPoint("TOPLEFT", ib, "TOPRIGHT", 12, -5); detail.name:SetPoint("RIGHT", detail.market, "LEFT", -10, 0)
-	detail.name:SetHeight(18)
-	detail.sub = W.Text(card, "GameFontDisableSmall")
+	detail.name = W.Text(d, "GameFontNormalLarge")
+	detail.name:SetPoint("TOPLEFT", ib, "TOPRIGHT", 10, -2)
+	detail.sub = W.Text(d, "GameFontDisableSmall")
 	detail.sub:SetPoint("TOPLEFT", detail.name, "BOTTOMLEFT", 0, -4)
+	detail.market = W.Text(d, "GameFontHighlightSmall")
+	detail.market:SetPoint("TOPRIGHT", d, "TOPRIGHT", -110, -6)
+	detail.market:SetJustifyH("RIGHT")
+	local sl = W.Text(d, "GameFontDisableSmall")
+	sl:SetPoint("TOPRIGHT", d, "TOPRIGHT", -110, -24); sl:SetText("Últimos 14 días")
+	detail.spark = W.Spark(d, 96, 26, 14)
+	detail.spark:SetPoint("TOPRIGHT", d, "TOPRIGHT", -6, -6)
+
+	local refresh = W.Button(d, "Actualizar", 96, 20, "oscuro")
+	refresh:SetPoint("TOPRIGHT", d, "TOPRIGHT", -6, -36)
+	refresh:SetScript("OnClick", function() B.RefreshItem() end)
 
 	local box = CreateFrame("Frame", nil, d)
-	box:SetPoint("TOPLEFT", 0, -78); box:SetPoint("BOTTOMRIGHT", 0, 40)
-	W.Inset(box)
-	local T = W.Table(box, "CasaDeSubastasDetalle", {
-		{ text = "Precio por unidad", width = 150 }, { text = "Cantidad", width = 80, just = "CENTER" }, { text = "Precio total", width = 150 },
-		{ text = "Puja mínima", width = 150 }, { text = "Vendedor", flex = true }, { text = "Tiempo", width = 90 },
-	}, {
-		rowH = 25,
-		build = function(r)
+	box:SetPoint("TOPLEFT", 0, -60); box:SetPoint("BOTTOMRIGHT", 0, 36)
+	W.Inset(box, 0.75)
+	local cols = {
+		{ text = "Precio por unidad", width = 150 }, { text = "Cantidad", width = 80 }, { text = "Precio total", width = 150 },
+		{ text = "Vendedor", width = 150 }, { text = "Tiempo" },
+	}
+	local h = W.Header(box, cols)
+	h:SetPoint("TOPLEFT", 1, -1); h:SetPoint("TOPRIGHT", -1, -1)
+	local list = W.List(box, "CasaDeSubastasDetalle", 22, 14,
+		function(r)
+			r.c = {}
+			local x = 8
+			for i, c in ipairs(cols) do
+				local fs = W.Text(r, "GameFontHighlightSmall")
+				fs:SetPoint("LEFT", x, 0)
+				if c.width then fs:SetWidth(c.width - 12) end
+				r.c[i] = fs
+				x = x + (c.width or 0)
+			end
 			r:SetScript("OnClick", function(self)
 				if self.data then detail.list:Select(self.data); ready = nil; UpdateDetailButtons() end
 			end)
 			r:SetScript("OnDoubleClick", function(self) if self.data then detail.list:Select(self.data); Act("buy") end end)
 		end,
-		update = function(r, e)
+		function(r, e)
 			local u = Unit(e)
 			r.c[1]:SetText(u and A.Money(u, true) or "|cffa0a0a0Solo puja|r")
 			r.c[2]:SetText(e.count)
-			r.c[3]:SetText(e.buyout > 0 and A.Money(e.buyout, true) or "|cff806a50—|r")
-			r.c[4]:SetText(e.highBidder and "|cff40ff40vas ganando|r" or A.Money(NextBid(e), true))
+			r.c[3]:SetText(e.buyout > 0 and A.Money(e.buyout, true) or ("puja " .. A.Money(NextBid(e), true)))
 			local mine = e.owner and e.owner == UnitName("player")
-			r.c[5]:SetText(mine and "|cff40c0ffTú|r" or (e.owner or "|cff808080?|r"))
-			r.c[6]:SetText(A.TIEMPO[e.timeLeft or 0] or "")
-		end,
-	})
-	detail.list = T.list
+			r.c[4]:SetText(mine and "|cff40c0ffTú|r" or (e.owner or "|cff808080?|r"))
+			r.c[5]:SetText((A.TIEMPO[e.timeLeft or 0] or "") .. (e.highBidder and "  |cff40ff40(vas ganando)|r" or ""))
+		end)
+	list:SetPoint("TOPLEFT", 4, -27); list:SetPoint("BOTTOMRIGHT", -2, 4)
+	detail.list = list
 
-	detail.buy = W.Button(d, "Comprar", 170, 28, "rojo")
-	detail.buy:SetPoint("BOTTOMRIGHT", 0, 4)
-	detail.buy:SetScript("OnClick", function() Act("buy") end)
-	detail.bidBtn = W.Button(d, "Pujar", 150, 28, "oscuro")
-	detail.bidBtn:SetPoint("RIGHT", detail.buy, "LEFT", -10, 0)
-	detail.bidBtn:SetScript("OnClick", function() Act("bid") end)
 	detail.info = W.Text(d, "GameFontHighlightSmall")
-	detail.info:SetPoint("BOTTOMLEFT", 6, 12); detail.info:SetPoint("RIGHT", detail.bidBtn, "LEFT", -10, 0); detail.info:SetHeight(14)
+	detail.info:SetPoint("BOTTOMLEFT", 6, 12)
+	detail.buy = W.Button(d, "Comprar", 150, 24, "rojo")
+	detail.buy:SetPoint("BOTTOMRIGHT", -2, 4)
+	detail.buy:SetScript("OnClick", function() Act("buy") end)
+	detail.bidBtn = W.Button(d, "Pujar", 120, 24, "oscuro")
+	detail.bidBtn:SetPoint("RIGHT", detail.buy, "LEFT", -6, 0)
+	detail.bidBtn:SetScript("OnClick", function() Act("bid") end)
 	UpdateDetailButtons()
 end
 
 function A.Build_comprar(v)
-	local IZQ = 212   -- ancho de las categorías
-
 	-- barra superior
-	local fav = W.IconButton(v, 28, M .. "estrella", 20)
-	fav:SetPoint("TOPLEFT", IZQ + 10, -3)
+	local fav = W.IconButton(v, 30, M .. "estrella", 20)
+	fav:SetPoint("TOPLEFT", 190, -4)
 	fav:SetScript("OnClick", ShowFavorites)
-	A.Ayuda(fav, "Favoritos", "Muestra tus favoritos con su precio guardado y busca los actuales.")
+	fav:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM"); GameTooltip:AddLine("Favoritos")
+		GameTooltip:AddLine("Muestra tus favoritos con su precio guardado y busca los actuales.", 1, 1, 1, true); GameTooltip:Show()
+	end)
+	fav:SetScript("OnLeave", GameTooltip_Hide)
 
-	local go = W.Button(v, "Buscar", 150, 28, "rojo")
-	go:SetPoint("TOPRIGHT", 0, -3)
-	go:SetScript("OnClick", function() if Q:Busy() then Q:Cancel() else DoSearch() end end)
+	local search = W.Search(v, 300, 26, "Buscar")
+	search:SetPoint("LEFT", fav, "RIGHT", 8, 0)
+	search:SetScript("OnEnterPressed", DoSearch)
+	ui.search = search
 
-	local filt = W.Button(v, "Filtro", 120, 28, "oscuro")
-	filt:SetPoint("RIGHT", go, "LEFT", -12, 0)
+	local go = W.Button(v, "Buscar", 150, 24, "rojo")
+	go:SetPoint("TOPRIGHT", -2, -6)
+	go:SetScript("OnClick", DoSearch)
+
+	local filt = W.Button(v, "Filtro", 110, 24, "oscuro")
+	filt:SetPoint("RIGHT", go, "LEFT", -24, 0)
 	local arrow = filt:CreateTexture(nil, "OVERLAY")
-	F.Put(arrow, "baja", true); arrow:SetPoint("RIGHT", -10, 0)
-	ui.filt = filt
-	local reset = F.Cerrar(filt, 20)
-	reset:SetPoint("CENTER", filt, "TOPRIGHT", -2, -2)
+	arrow:SetTexture(M .. "flecha"); arrow:SetWidth(10); arrow:SetHeight(10); arrow:SetPoint("RIGHT", -8, 0)
+	local reset = W.IconButton(v, 20, M .. "xroja", 20)
+	reset.bg[1]:Hide(); reset.bg[2]:Hide(); reset.bg[3]:Hide()
+	reset:SetPoint("CENTER", filt, "TOPRIGHT", -2, -1)
 	reset:SetFrameLevel(filt:GetFrameLevel() + 3)
-	reset:SetScript("OnClick", B.QuitarFiltros)
-	A.Ayuda(reset, "Quitar filtros")
+	reset:SetScript("OnClick", function()
+		local f = A.db.filtro
+		f.minNivel, f.maxNivel, f.usables, f.soloCompra = nil, nil, false, false
+		for i = 1, #RAREZAS do f.calidades[i] = true end
+		if ui.filterPanel:IsShown() then ui.filterPanel:Hide(); ui.filterPanel:Show() end
+		B.UpdateReset()
+	end)
 	ui.reset = reset
 	ui.filterPanel = BuildFilterPanel(v, filt)
 	filt:SetScript("OnClick", function() if ui.filterPanel:IsShown() then ui.filterPanel:Hide() else ui.filterPanel:Show() end end)
 	B.UpdateReset()
 
-	local search = W.Search(v, 300, 28, "Nombre del objeto")
-	search:SetPoint("LEFT", fav, "RIGHT", 10, 0); search:SetPoint("RIGHT", filt, "LEFT", -12, 0)
-	search:SetScript("OnEnterPressed", DoSearch)
-	ui.search = search
-
 	-- categorías
 	local catBox = CreateFrame("Frame", nil, v)
-	catBox:SetPoint("TOPLEFT", 0, -38); catBox:SetPoint("BOTTOMLEFT", 0, 0); catBox:SetWidth(IZQ)
-	W.Inset(catBox, 0.92)
-	local catList = W.List(catBox, "CasaDeSubastasCategorias", 28, BuildCategoryRow, UpdateCategoryRow)
-	catList:SetPoint("TOPLEFT", 5, -6); catList:SetPoint("BOTTOMRIGHT", -2, 5)
+	catBox:SetPoint("TOPLEFT", 0, -40); catBox:SetPoint("BOTTOMLEFT", 0, 0); catBox:SetWidth(184)
+	W.Inset(catBox, 0.6)
+	local emb = catBox:CreateTexture(nil, "BORDER")
+	emb:SetTexture(M .. "emblema"); emb:SetWidth(128); emb:SetHeight(128)
+	emb:SetPoint("BOTTOM", -10, 14); emb:SetVertexColor(0.55, 0.5, 0.4, 0.12)
+	local catList = W.List(catBox, "CasaDeSubastasCategorias", 25, 17, BuildCategoryRow, UpdateCategoryRow)
+	catList:SetPoint("TOPLEFT", 4, -4); catList:SetPoint("BOTTOMRIGHT", 0, 4)
 	ui.cats = catList
 
 	-- resultados
 	local res = CreateFrame("Frame", nil, v)
-	res:SetPoint("TOPLEFT", IZQ + 8, -38); res:SetPoint("BOTTOMRIGHT", 0, 0)
+	res:SetPoint("TOPLEFT", 192, -40); res:SetPoint("BOTTOMRIGHT", 0, 0)
 	local results = CreateFrame("Frame", nil, res)
 	results:SetAllPoints(res)
-	W.Inset(results)
+	W.Inset(results, 0.75)
 	ui.results = results
-	local emb = results:CreateTexture(nil, "BORDER")
-	emb:SetTexture(M .. "emblema"); emb:SetWidth(220); emb:SetHeight(220)
-	emb:SetPoint("CENTER", 0, -50); emb:SetVertexColor(0.75, 0.55, 0.35, 0.16)
-	ui.emblema = emb
-	local T = W.Table(results, "CasaDeSubastasResultados", {
-		{ text = "Precio por unidad", width = 152, key = "precio" }, { text = "Objeto", flex = true, objeto = true, key = "nombre" },
-		{ text = "Nivel", width = 74, key = "nivel", just = "CENTER" }, { text = "Frente al mercado", width = 130, key = "dif", just = "CENTER" },
-		{ text = "Disponible", width = 104, key = "disponible", just = "RIGHT" },
-	}, {
-		rowH = 40, build = BuildResultRow, update = UpdateResultRow,
-		onSort = function(key)
-			if sortKey == key then sortAsc = not sortAsc else sortKey, sortAsc = key, (key ~= "disponible" and key ~= "nivel") end
-			ShowGroups(true)
-		end,
-	})
-	ui.tabla, ui.list, ui.empty = T, T.list, T.empty
-	ui.empty:SetText(TIP)
+	local cols = { { text = "Precio", width = 166, key = "precio" }, { text = "Nombre", width = 340, key = "nombre" }, { text = "Disponible", key = "disponible" } }
+	local header = W.Header(results, cols, function(key)
+		if sortKey == key then sortAsc = not sortAsc else sortKey, sortAsc = key, (key ~= "disponible") end
+		ShowGroups(true)
+	end)
+	header:SetPoint("TOPLEFT", 1, -1); header:SetPoint("TOPRIGHT", -1, -1)
+	ui.header = header
+	local list = W.List(results, "CasaDeSubastasResultados", 38, 11, BuildResultRow, UpdateResultRow)
+	list:SetPoint("TOPLEFT", 2, -27); list:SetPoint("BOTTOMRIGHT", -2, 4)
+	ui.list = list
+	local empty = results:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	empty:SetPoint("TOP", 0, -70); empty:SetWidth(520)
+	empty:SetText(TIP)
+	ui.empty = empty
 
-	-- rueda de «buscando»: junto al buscador, se ve también en el detalle
-	local sp = CreateFrame("Frame", nil, v)
-	sp:SetFrameLevel(search:GetFrameLevel() + 3)
-	sp:SetWidth(20); sp:SetHeight(20); sp:SetPoint("RIGHT", search, "RIGHT", -24, 0)
+	-- indicador de carga
+	local sp = CreateFrame("Frame", nil, results)
+	sp:SetWidth(28); sp:SetHeight(28); sp:SetPoint("TOPRIGHT", -30, -30)
 	local spt = sp:CreateTexture(nil, "OVERLAY")
-	spt:SetTexture(M .. "emblema"); spt:SetAllPoints(sp); spt:SetVertexColor(1, 0.82, 0.3, 0.9)
+	spt:SetTexture(M .. "emblema"); spt:SetAllPoints(sp); spt:SetVertexColor(1, 0.82, 0.3, 0.8)
 	local ag = sp:CreateAnimationGroup()
 	local rot = ag:CreateAnimation("Rotation")
 	rot:SetDegrees(-360); rot:SetDuration(1.4)
@@ -698,17 +726,14 @@ function A.Build_comprar(v)
 	sp:SetScript("OnShow", function() ag:Play() end)
 	sp:SetScript("OnHide", function() ag:Stop() end)
 	sp:Hide()
-	Q.onBusy = function(si)
-		if si then sp:Show() else sp:Hide() end
-		go:SetText(si and "Detener" or "Buscar")
-		if not si then A.UpdateDBText() end   -- cada búsqueda apunta precios
-	end
+	ui.spinner = sp
 
 	BuildDetail(res)
 
 	v:SetScript("OnShow", function()
 		ui.cats:SetData(CatRows(), true)
-		if not detail.frame:IsShown() then ShowGroups(true) end
+		ShowGroups(true)
+		if #groups == 0 then ui.empty:SetText(TIP) end
 	end)
 	v:SetScript("OnHide", function() ui.filterPanel:Hide() end)
 end
