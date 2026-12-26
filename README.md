@@ -6,10 +6,10 @@
 
 Sustituye la casa de subastas de siempre por una ventana moderna, con precios guardados de tus propios escaneos.
 
-![versión](https://img.shields.io/badge/versión-1.1.2-blue) ![WoW](https://img.shields.io/badge/WoW-3.3.5a-orange) ![idioma](https://img.shields.io/badge/idioma-español-green)
+![versión](https://img.shields.io/badge/versión-2.0.0-blue) ![WoW](https://img.shields.io/badge/WoW-3.3.5a-orange) ![idioma](https://img.shields.io/badge/idioma-español-green)
 
 > [!NOTE]
-> **[Descargar la versión 1.1.2](https://github.com/kiljaiden/CasaDeSubastas/releases/latest)**
+> **[Descargar la versión 2.0.0](https://github.com/kiljaiden/CasaDeSubastas/releases/latest)**
 
 <p align="center">
   <img src="captura.png" alt="Casa de Subastas en el juego" width="900">
@@ -21,12 +21,14 @@ Sustituye la casa de subastas de siempre por una ventana moderna, con precios gu
 
 - Categorías laterales y buscador.
 - Filtros por nivel, calidad y objetos utilizables.
-- Resultados con precio, nombre y cantidad disponible.
+- Resultados con precio por unidad, nivel, cantidad y diferencia con el precio de los días anteriores.
+- Ventana que se agranda por la esquina.
 - Favoritos con clic derecho; enseña su precio guardado y busca el actual.
 
 ### Vender
 
 - Alt+clic en un objeto de tus bolsas para ponerlo a la venta.
+- Precio sugerido a partir de lo que hay en venta.
 - Venta por pilas y duración a elegir.
 
 ### Mis subastas
@@ -47,7 +49,7 @@ Sustituye la casa de subastas de siempre por una ventana moderna, con precios gu
 | `/subastas moderna` | Usa la ventana moderna |
 | `/subastas clasica` | Usa la ventana de Blizzard |
 | `/subastas escanear` | Escaneo completo |
-| `/subastas diseño` | Cambia el diseño |
+| `/subastas tamaño` | Devuelve la ventana a su tamaño y sitio |
 | `/subastas paginas <1-50>` | Páginas que lee cada búsqueda |
 
 ## Instalación
@@ -69,7 +71,7 @@ Todos los addons están en el [perfil de KilJaiden](https://github.com/kiljaiden
 
 Todos los derechos reservados. Puedes instalarlo y usarlo gratis en tus personajes. Hace falta permiso escrito del autor para modificarlo, redistribuirlo, copiar partes o venderlo.
 
-Texto completo en [LICENCIA.txt](LICENCIA.txt).
+Texto completo en [LICENCIA.txt](LICENCIA.txt). Las láminas de `Media/Forever` son arte de Blizzard y tienen su propio [aviso](CasaDeSubastas/Media/Forever/AVISO.txt).
 
 ---
 

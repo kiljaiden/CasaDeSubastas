@@ -16,7 +16,8 @@ local DEFAULTS = {
 	duracion = 2,          -- 1 = 12 h, 2 = 24 h, 3 = 48 h
 	favoritos = {},        -- [clave] = { n = nombre, l = enlace }
 	filtro = { minNivel = nil, maxNivel = nil, usables = false, calidades = { true, true, true, true, true, true, true, true }, soloCompra = false },
-	pos = nil,
+	pos = nil,             -- { x, y } de la esquina de arriba a la izquierda
+	tam = nil,             -- { ancho, alto }
 }
 
 local function Merge(dst, src)
@@ -66,8 +67,8 @@ A.TIEMPO_LARGO = { "Corto (menos de 30 min)", "Medio (30 min - 2 h)", "Largo (2 
 
 function A.QualityColor(q)
 	local c = ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[q or 1]
-	if c then return c.r, c.g, c.b, c.hex end
-	return 1, 1, 1, "|cffffffff"
+	if c then return c.r, c.g, c.b end
+	return 1, 1, 1
 end
 
 -- ---------------------------------------------------------------- Auctionator
@@ -81,12 +82,15 @@ function A.PrecioMercado(nameOrLink)
 	if not nameOrLink then return nil end
 	-- (1.1) primero la base propia (Scan.lua); Auctionator solo si no hay dato propio
 	local nombre = nameOrLink:match("%[(.-)%]") or nameOrLink
-	local own = A.PrecioPropio and A.PrecioPropio(nombre)
-	if own then return own end
-	if not A.HayAuctionator() then return nil end
-	local ok, p = pcall(_G.Atr_GetAuctionBuyout, nameOrLink)
-	if ok and type(p) == "number" and p > 0 then return p end
-	return nil
+	-- (2.0) segundo valor: true si el precio es de días anteriores, que es con lo que vale comparar lo de hoy
+	local own, previo
+	if A.PrecioPropio then own, previo = A.PrecioPropio(nombre) end
+	if own and previo then return own, true end
+	if A.HayAuctionator() then
+		local ok, p = pcall(_G.Atr_GetAuctionBuyout, nameOrLink)
+		if ok and type(p) == "number" and p > 0 then return p, true end
+	end
+	return own
 end
 
 -- Historial diario de Auctionator: lista de { día, precio } de los últimos "dias" días
@@ -194,6 +198,7 @@ ev:RegisterEvent("ADDON_LOADED")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("AUCTION_HOUSE_SHOW")
 ev:RegisterEvent("AUCTION_HOUSE_CLOSED")
+ev:RegisterEvent("UI_ERROR_MESSAGE")
 ev:SetScript("OnEvent", function(self, event, arg1)
 	if event == "ADDON_LOADED" and arg1 == ADDON then
 		CasaDeSubastasDB = CasaDeSubastasDB or {}
@@ -201,6 +206,9 @@ ev:SetScript("OnEvent", function(self, event, arg1)
 		A.db = CasaDeSubastasDB
 	elseif event == "PLAYER_LOGIN" then
 		if A.Build then A.Build() end
+	elseif event == "UI_ERROR_MESSAGE" then
+		-- (2.0) si el servidor rechaza la compra, la puja o la venta que se acaba de pedir, se dice en la ventana
+		if A.pedido and GetTime() - A.pedido < 3 and A.Main and A.Main:IsShown() and arg1 then A.SetStatus(arg1, { 1, 0.4, 0.4 }) end
 	elseif event == "AUCTION_HOUSE_SHOW" then
 		A.abierta = true
 		-- Blizzard carga y muestra su ventana en este mismo evento: se sustituye en el siguiente fotograma
@@ -224,9 +232,10 @@ SlashCmdList["CASADESUBASTAS"] = function(msg)
 		A.db.clasico = false
 		A.Print("se abrirá la casa de subastas moderna.")
 		if A.abierta then A.MostrarModerna() end
-	elseif msg:match("^dise") then
-		A.db.forever = A.db.forever == false
-		A.Print("diseño " .. (A.db.forever ~= false and "Forever" or "propio") .. ": recarga la interfaz (/reload) para verlo.")
+	elseif msg == "tamaño" or msg == "tamano" then
+		A.db.tam, A.db.pos = nil, nil
+		if A.Main then A.Colocar() end
+		A.Print("tamaño y sitio de la ventana, como al principio.")
 	elseif msg == "escanear" or msg == "escaneo" then
 		A.EscaneoCompleto()
 	elseif msg:match("^paginas") then
@@ -234,6 +243,6 @@ SlashCmdList["CASADESUBASTAS"] = function(msg)
 		if n and n >= 1 and n <= 50 then A.db.paginas = n end
 		A.Print("cada búsqueda lee hasta " .. A.db.paginas .. " páginas (" .. A.db.paginas * 50 .. " subastas).")
 	else
-		A.Print("/subastas moderna | clasica | escanear | diseño | paginas <1-50>. Alt+clic en un objeto de tus bolsas lo pone a la venta.")
+		A.Print("/subastas moderna | clasica | escanear | tamaño | paginas <1-50>. Alt+clic en un objeto de tus bolsas lo pone a la venta.")
 	end
 end

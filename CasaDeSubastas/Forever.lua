@@ -1,163 +1,160 @@
 --[[ Casa de Subastas - Forever.lua (WoW 3.3.5a)
-     Diseño Forever (el de Centinela Forever / DragonUI), igual que el resto de addons de la comunidad:
-     marco de metal y fondo de roca, botones rojos de tres piezas, cajas con el marco interior dorado y casillas finas.
-     Usa el kit de Centinela Forever; sin él, o con /subastas diseño propio, se queda el diseño de siempre.
+     Arte y piezas del diseño Forever: marco de bronce, rombos en las ventanitas, botones rojos y oscuros, casillas y
+     barra de desplazamiento. (2.0) El arte va dentro del addon (Media\Forever): no hace falta ningún otro addon.
+     Procedencia y licencia de esas láminas: Media\Forever\AVISO.txt.
      Creado por Don Arequipa - Líder de la Comunidad Wargames. ]]
 local _, ns = ...
 local A = ns.A
-local W = A.W
-local WHITE = "Interface\\Buttons\\WHITE8X8"
-local ROCK = "Interface\\AddOns\\Centinela_Forever\\Textures\\UI\\ui-background-rock"
+local F = {}
+A.F = F
+local DIR = A.MEDIA .. "Forever\\"
+F.DIR = DIR
 
-local function Kit()
-	local a = _G.Centinela_Forever
-	return a and a.ForeverUI and a.ForeverAtlas and a or nil
+-- nombre = { lámina, ancho, alto, izquierda, derecha, arriba, abajo } (en píxeles de la lámina)
+local HOJAS = { m = { "chrome-frame", 1024, 512 }, d = { "chrome-dialog", 512, 512 }, o = { "chrome-options", 1024, 256 },
+	b = { "chrome-buttons", 512, 512 }, c = { "controls-basic", 128, 256 }, k = { "controls-dropdown", 512, 512 }, p = { "pestanas", 64, 256 } }
+local AT = {
+	-- marco de la ventana
+	mL = { "m", 95, 128, 4, 194, 4, 260 }, mR = { "m", 95, 128, 202, 392, 4, 260 }, mB = { "m", 128, 100, 400, 656, 4, 204 }, mT = { "m", 128, 95, 202, 458, 268, 458 },
+	mBL = { "m", 95, 100, 664, 854, 4, 204 }, mBR = { "m", 95, 100, 4, 194, 268, 468 }, mTL = { "m", 95, 95, 466, 656, 268, 458 }, mTR = { "m", 95, 95, 664, 854, 268, 458 },
+	-- marco con rombos
+	dL = { "d", 64, 64, 4, 132, 4, 132 }, dR = { "d", 64, 64, 140, 268, 4, 132 }, dB = { "d", 64, 64, 276, 404, 4, 132 }, dT = { "d", 64, 64, 4, 132, 140, 268 },
+	dBL = { "d", 64, 64, 140, 268, 140, 268 }, dBR = { "d", 64, 64, 276, 404, 140, 268 }, dTL = { "d", 64, 64, 4, 132, 276, 404 }, dTR = { "d", 64, 64, 140, 268, 276, 404 },
+	-- listas de categorías
+	cat = { "o", 195, 25, 574, 769, 8, 33 }, activa = { "o", 187, 21, 398, 585, 180, 201 }, encima = { "o", 187, 21, 594, 781, 180, 201 },
+	mas = { "o", 22, 22, 790, 812, 180, 202 }, mas2 = { "o", 22, 22, 820, 842, 180, 202 }, menos = { "o", 22, 22, 850, 872, 180, 202 }, menos2 = { "o", 22, 22, 880, 902, 180, 202 },
+	-- botones rojos: izquierda, centro y derecha
+	rL = { "b", 114, 128, 76, 133, 220, 284 }, rR = { "b", 292, 128, 232, 378, 4, 68 }, rC = { "b", 64, 128, 274, 306, 220, 284 },
+	rLp = { "b", 114, 128, 208, 265, 220, 284 }, rRp = { "b", 292, 128, 158, 304, 76, 140 }, rCp = { "b", 64, 128, 354, 386, 220, 284 },
+	rLd = { "b", 114, 128, 142, 199, 220, 284 }, rRd = { "b", 292, 128, 4, 150, 76, 140 }, rCd = { "b", 64, 128, 314, 346, 220, 284 },
+	rH = { "b", 441, 128, 4, 224, 4, 68 },
+	cerrar = { "b", 32, 32, 312, 376, 76, 140 }, cerrar2 = { "b", 32, 32, 4, 68, 148, 212 },
+	-- botones oscuros
+	oL = { "k", 12, 39, 410, 434, 94, 172 }, oC = { "k", 2, 39, 28, 32, 180, 258 }, oR = { "k", 12, 39, 442, 466, 94, 172 },
+	oLh = { "k", 12, 39, 154, 178, 94, 172 }, oCh = { "k", 2, 39, 486, 490, 94, 172 }, oRh = { "k", 12, 39, 186, 210, 94, 172 },
+	oLp = { "k", 12, 39, 282, 306, 94, 172 }, oCp = { "k", 2, 39, 4, 8, 180, 258 }, oRp = { "k", 12, 39, 314, 338, 94, 172 },
+	oLd = { "k", 12, 39, 90, 114, 94, 172 }, oCd = { "k", 2, 39, 474, 478, 94, 172 }, oRd = { "k", 12, 39, 122, 146, 94, 172 },
+	flecha = { "k", 12, 5, 168, 192, 326, 336 },
+	-- cajas de texto, casillas y barra de desplazamiento
+	eL = { "c", 8, 20, 4, 20, 4, 44 }, eC = { "c", 2, 20, 52, 56, 4, 44 }, eR = { "c", 8, 20, 28, 44, 4, 44 },
+	lupa = { "c", 12, 12, 80, 104, 52, 76 }, borrar = { "c", 10, 10, 4, 24, 90, 110 },
+	casilla = { "c", 30, 29, 64, 94, 4, 33 }, marca = { "c", 30, 29, 4, 34, 52, 81 },
+	sT = { "c", 8, 8, 68, 76, 164, 172 }, sC = { "c", 8, 2, 84, 92, 164, 166 }, sB = { "c", 8, 8, 52, 60, 164, 172 },
+	tT = { "c", 8, 8, 4, 12, 164, 172 }, tC = { "c", 8, 2, 100, 108, 164, 166 }, tB = { "c", 8, 8, 82, 90, 144, 152 },
+	sube = { "c", 17, 11, 4, 21, 144, 155 }, sube2 = { "c", 17, 11, 56, 73, 144, 155 }, baja = { "c", 17, 11, 32, 49, 118, 129 }, baja2 = { "c", 17, 11, 84, 101, 118, 129 },
+	-- pestañas
+	pL = { "p", 35, 36, 1, 36, 209, 245 }, pR = { "p", 37, 36, 1, 38, 171, 207 }, pC = { "p", 1, 36, 0, 1, 45, 81 },
+	pLs = { "p", 35, 42, 1, 36, 127, 169 }, pRs = { "p", 37, 42, 1, 38, 83, 125 }, pCs = { "p", 1, 42, 0, 1, 1, 43 },
+}
+
+--- Pone una pieza del atlas en una textura (tam: también su tamaño natural). Devuelve su ancho y alto.
+function F.Put(t, n, tam)
+	local e = AT[n]
+	local h = HOJAS[e[1]]
+	t:SetTexture(DIR .. h[1])
+	t:SetTexCoord(e[4] / h[2], e[5] / h[2], e[6] / h[3], e[7] / h[3])
+	if tam then t:SetWidth(e[2] * (tam == true and 1 or tam)); t:SetHeight(e[3] * (tam == true and 1 or tam)) end
+	return e[2], e[3]
 end
-function A.ForeverOn() return Kit() ~= nil and not (A.db and A.db.forever == false) end
-local On = A.ForeverOn
+local Put = F.Put
 
-local function Put(t, name)
-	local a = Kit()
-	local e = a and (a.ForeverAtlas[name] or (a.atlasinfo and a.atlasinfo[name]))
-	if e then t:SetTexture(e[1]); t:SetTexCoord(e[4], e[5], e[6], e[7]) end
-	return e
-end
-
--- ---------------------------------------------------------------- botones rojos
-
-local function Paint(b, pressed)
-	if not b.fvL then return end
-	local suf = pressed and "-pressed" or ""
-	local h = b:GetHeight() or 22
-	local l = Put(b.fvL, "128-redbutton-left" .. suf)
-	local r = Put(b.fvR, "128-redbutton-right" .. suf)
-	Put(b.fvC, "_128-redbutton-center" .. suf)
-	if l and r then
-		local s = h / 128
-		local lw, rw = l[2] * s, r[2] * s
-		local w = b:GetWidth() or 100
-		if lw + rw > w then lw, rw = w / 2, w / 2 end
-		b.fvL:SetWidth(math.max(1, lw)); b.fvR:SetWidth(math.max(1, rw))
+--- Marco de nueve piezas: esquinas fijas y lados estirados. dx1, dy1, dx2, dy2 = cuánto sobresale.
+function F.Marco(f, pre, esc, dx1, dy1, dx2, dy2, capa)
+	local function esquina(n, p, x, y) local t = f:CreateTexture(nil, capa or "BORDER"); Put(t, pre .. n, esc); t:SetPoint(p, f, p, x, y); return t end
+	local tl, tr = esquina("TL", "TOPLEFT", -dx1, dy1), esquina("TR", "TOPRIGHT", dx2, dy1)
+	local bl, br = esquina("BL", "BOTTOMLEFT", -dx1, -dy2), esquina("BR", "BOTTOMRIGHT", dx2, -dy2)
+	local function lado(n, a, pa, b, pb, alto)
+		local t = f:CreateTexture(nil, capa or "BORDER")
+		local w, h = Put(t, pre .. n)
+		if alto then t:SetHeight(h * esc) else t:SetWidth(w * esc) end
+		t:SetPoint(pa[1], a, pa[2]); t:SetPoint(pb[1], b, pb[2])
 	end
-	local off = b:IsEnabled() ~= 1 and b:IsEnabled() ~= true
-	for _, t in ipairs({ b.fvL, b.fvR, b.fvC }) do t:SetDesaturated(off and true or false) end
-end
-local function Red(b)
-	if b.fvL then return end
-	b.fvL = b:CreateTexture(nil, "BACKGROUND", nil, 2)
-	b.fvR = b:CreateTexture(nil, "BACKGROUND", nil, 2)
-	b.fvC = b:CreateTexture(nil, "BACKGROUND", nil, 2)
-	b.fvL:SetPoint("TOPLEFT"); b.fvL:SetPoint("BOTTOMLEFT")
-	b.fvR:SetPoint("TOPRIGHT"); b.fvR:SetPoint("BOTTOMRIGHT")
-	b.fvC:SetPoint("TOPLEFT", b.fvL, "TOPRIGHT"); b.fvC:SetPoint("BOTTOMRIGHT", b.fvR, "BOTTOMLEFT")
-	Paint(b)
-	b:HookScript("OnMouseDown", function(self) Paint(self, self:IsEnabled() == 1) end)
-	b:HookScript("OnMouseUp", function(self) Paint(self) end)
-	b:HookScript("OnSizeChanged", function(self) Paint(self) end)
-	b:HookScript("OnShow", function(self) Paint(self) end)
-end
-
-local button = W.Button
-function W.Button(parent, text, w, h, kind, name)
-	local b = button(parent, text, w, h, kind, name)
-	if not On() then return b end
-	-- botón común de la comunidad Wargames: rojo para comprar y vender, oscuro para el resto
-	local K = Kit().ForeverUI
-	if K.CenSkin then
-		for _, g in ipairs({ "GetNormalTexture", "GetPushedTexture", "GetDisabledTexture" }) do local t = b[g](b); if t then t:SetAlpha(0) end end
-		if b.bg and b.bg.SetColor then b.bg:SetColor(1, 1, 1, 0) end
-		if kind ~= "rojo" then b:SetScript("OnMouseDown", nil); b:SetScript("OnMouseUp", nil) end
-		K.CenSkin(b, kind == "rojo" and "red" or "dark", b:GetFontString())
-		return b
-	end
-	if kind == "rojo" then
-		local FUI = Kit().ForeverUI
-		if FUI.SkinButton then pcall(FUI.SkinButton, b) end
-	else
-		if b.bg and b.bg.SetColor then b.bg:SetColor(1, 1, 1, 0) end
-		-- el oscuro vuelve a pintar su fondo al soltar: se queda transparente
-		b:SetScript("OnMouseDown", nil); b:SetScript("OnMouseUp", nil)
-		Red(b)
-	end
-	return b
+	lado("T", tl, { "TOPLEFT", "TOPRIGHT" }, tr, { "TOPRIGHT", "TOPLEFT" }, true)
+	lado("B", bl, { "BOTTOMLEFT", "BOTTOMRIGHT" }, br, { "BOTTOMRIGHT", "BOTTOMLEFT" }, true)
+	lado("L", tl, { "TOPLEFT", "BOTTOMLEFT" }, bl, { "BOTTOMLEFT", "TOPLEFT" })
+	lado("R", tr, { "TOPRIGHT", "BOTTOMRIGHT" }, br, { "BOTTOMRIGHT", "TOPRIGHT" })
 end
 
--- ---------------------------------------------------------------- cajas, casillas y pestañas
-
-local inset = W.Inset
-function W.Inset(f, alpha)
-	local bg = inset(f, alpha)
-	if On() and not f.fvInset then
-		local NS = _G.Centinela_Forever_NineSlice
-		local lay = NS and NS.GetLayout and NS.GetLayout("InsetFrameTemplate")
-		if lay then
-			local l = CreateFrame("Frame", nil, f)
-			l:SetAllPoints(f); l:SetFrameLevel(f:GetFrameLevel() + 1)
-			if pcall(NS.ApplyLayout, l, lay) then f.fvInset = l end
-		end
-		bg:SetVertexColor(0.02, 0.018, 0.016, math.min(0.92, (alpha or 0.85) + 0.05))
+--- Fondo de una lámina sin deformarla: se recorta según la forma del marco y se rehace al cambiar de tamaño.
+function F.Fondo(f, file, capa, r, g, b, a, margen)
+	local t = f:CreateTexture(nil, capa or "BACKGROUND")
+	t:SetTexture(DIR .. file); t:SetVertexColor(r, g, b, a or 1)
+	margen = margen or 0
+	t:SetPoint("TOPLEFT", margen, -margen); t:SetPoint("BOTTOMRIGHT", -margen, margen)
+	local function forma()
+		local w, h = f:GetWidth(), f:GetHeight()
+		if w < 1 or h < 1 then return end
+		if w >= h then t:SetTexCoord(0, 1, 0, h / w) else t:SetTexCoord(0, w / h, 0, 1) end
 	end
-	return bg
-end
-
-local check = W.Check
-function W.Check(parent, name, label, onClick)
-	local c = check(parent, name, label, onClick)
-	if On() then
-		local n, k = c:GetNormalTexture(), c:GetCheckedTexture()
-		if n then Put(n, "checkbox-minimal") end
-		if k then Put(k, "checkmark-minimal") end
-		local p = c:GetPushedTexture(); if p then p:SetAlpha(0) end
-	end
-	return c
-end
-
-local tab = W.Tab
-function W.Tab(parent, text, w)
-	local t = tab(parent, text, w)
-	if not On() then return t end
-	t.bg:SetColor(1, 1, 1, 0)
-	local K = Kit().ForeverUI
-	if K.CenSkin then
-		K.CenSkin(t, "dark", t.fs or (t.GetFontString and t:GetFontString()))
-		local sel = t.SetSelected
-		function t:SetSelected(on) sel(self, on); self.bg:SetColor(1, 1, 1, 0); self:CenStyle(on and "red" or "dark") end
-		return t
-	end
-	Red(t)
-	local sel = t.SetSelected
-	function t:SetSelected(on)
-		sel(self, on)
-		self.bg:SetColor(1, 1, 1, 0)
-		for _, x in ipairs({ self.fvL, self.fvR, self.fvC }) do x:SetDesaturated(not on) end
-	end
+	f:HookScript("OnSizeChanged", forma); forma()
 	return t
 end
 
--- ---------------------------------------------------------------- la ventana: metal y roca
+-- ---------------------------------------------------------------- botones
 
-local metal = W.MetalBorder
-function W.MetalBorder(f, thick, layer)
-	if not On() then return metal(f, thick, layer) end
-	local FUI = Kit().ForeverUI
-	-- ventanitas (el filtro): caja de opciones de Forever, sin barra de título
-	if (thick or 8) < 7 then
-		if FUI.AttachBoxBorder then pcall(FUI.AttachBoxBorder, f, { 0.035, 0.032, 0.03, 0.97 }) else metal(f, thick, layer) end
-		return
+local function Pinta(b)
+	local v = b.fv
+	local on = b:IsEnabled() == 1 or b:IsEnabled() == true
+	local est = not on and "d" or v.abajo and "p" or ""
+	local h = b:GetHeight()
+	if h < 1 then return end
+	local w, k, fuera = b:GetWidth()
+	if v.estilo == "rojo" then
+		k = h * 1.12 / 128; fuera = h * 0.06
+		local lw = Put(v.l, "rL" .. est); local rw = Put(v.r, "rR" .. est); Put(v.c, "rC" .. est)
+		lw, rw = lw * k, rw * k
+		local lim = w * 0.5
+		-- la pieza derecha es larga: si no cabe se enseña solo su extremo, sin aplastarla
+		if rw > lim then
+			local e = AT["rR" .. est]; local px = (e[5] - e[4]) * lim / rw
+			v.r:SetTexCoord((e[5] - px) / 512, e[5] / 512, e[6] / 512, e[7] / 512); rw = lim
+		end
+		if lw > lim then lw = lim end
+		v.l:SetWidth(lw); v.r:SetWidth(rw)
+	else
+		if on and est == "" and v.encima then est = "h" end
+		k = h / 25; fuera = 7 * k
+		Put(v.l, "oL" .. est); Put(v.r, "oR" .. est); Put(v.c, "oC" .. est)
+		v.l:SetWidth(12 * k); v.r:SetWidth(12 * k)
 	end
-	local rock = f:CreateTexture(nil, "BORDER", nil, 2)
-	rock:SetTexture(ROCK)
-	if rock.SetHorizTile then rock:SetHorizTile(true); rock:SetVertTile(true) end
-	rock:SetPoint("TOPLEFT", 7, -18); rock:SetPoint("BOTTOMRIGHT", -3, 3)
-	local shade = f:CreateTexture(nil, "BORDER", nil, 3)
-	shade:SetTexture(WHITE); shade:SetVertexColor(0, 0, 0, 0.4); shade:SetAllPoints(rock)
-	local streaks = f:CreateTexture(nil, "BORDER", nil, 4)
-	if Put(streaks, "_UI-Frame-TopTileStreaks") then
-		if streaks.SetHorizTile then streaks:SetHorizTile(true) end
-		streaks:SetPoint("TOPLEFT", 7, -18); streaks:SetPoint("TOPRIGHT", -3, -18); streaks:SetHeight(43)
+	v.l:ClearAllPoints(); v.l:SetPoint("TOPLEFT", -fuera, fuera); v.l:SetPoint("BOTTOMLEFT", -fuera, -fuera)
+	v.r:ClearAllPoints(); v.r:SetPoint("TOPRIGHT", fuera, fuera); v.r:SetPoint("BOTTOMRIGHT", fuera, -fuera)
+	if v.estilo == "rojo" and on and v.encima then v.h:Show() else v.h:Hide() end
+	local fs = b:GetFontString()
+	if fs then
+		if not on then fs:SetTextColor(0.5, 0.5, 0.5) elseif v.encima or v.elegido then fs:SetTextColor(1, 1, 1) else fs:SetTextColor(1, 0.82, 0) end
 	end
-	local l = CreateFrame("Frame", nil, f)
-	l:SetAllPoints(f); l:SetFrameLevel(f:GetFrameLevel() + 6)
-	pcall(FUI.ApplyNineSlice, l, "metalframe", "BORDER")
-	f.fvMetal = l
+	if b.icon then b.icon:SetDesaturated(not on) end
+end
+
+--- Viste un botón. estilo: "rojo" u "oscuro". b:SetEstilo(estilo) lo cambia; b:SetElegido(v) lo marca (rojo).
+function F.Boton(b, estilo)
+	local v = { estilo = estilo or "oscuro", base = estilo or "oscuro" }
+	b.fv = v
+	v.l, v.r, v.c, v.h = b:CreateTexture(nil, "BACKGROUND"), b:CreateTexture(nil, "BACKGROUND"), b:CreateTexture(nil, "BACKGROUND"), b:CreateTexture(nil, "BORDER")
+	v.c:SetPoint("TOPLEFT", v.l, "TOPRIGHT"); v.c:SetPoint("BOTTOMRIGHT", v.r, "BOTTOMLEFT")
+	Put(v.h, "rH"); v.h:SetAllPoints(b); v.h:SetBlendMode("ADD"); v.h:Hide()
+	local en, dis = b.Enable, b.Disable
+	function b:Enable() en(self); Pinta(self) end
+	function b:Disable() dis(self); v.abajo = nil; Pinta(self) end
+	function b:SetEstilo(e) v.estilo = e; Pinta(self) end
+	function b:SetElegido(on) v.elegido = on; v.estilo = on and "rojo" or v.base; Pinta(self) end
+	b:HookScript("OnEnter", function(self) v.encima = true; Pinta(self) end)
+	b:HookScript("OnLeave", function(self) v.encima = nil; v.abajo = nil; Pinta(self) end)
+	b:HookScript("OnMouseDown", function(self) if self:IsEnabled() == 1 then v.abajo = true; Pinta(self) end end)
+	b:HookScript("OnMouseUp", function(self) v.abajo = nil; Pinta(self) end)
+	b:HookScript("OnHide", function() v.encima, v.abajo = nil, nil end)
+	b:HookScript("OnShow", Pinta)
+	b:HookScript("OnSizeChanged", Pinta)
+	Pinta(b)
+	return b
+end
+
+function F.Cerrar(parent, tam)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetWidth(tam); b:SetHeight(tam)
+	local function pieza(poner, leer, n) b[poner](b, DIR .. "chrome-buttons"); Put(b[leer](b), n) end
+	pieza("SetNormalTexture", "GetNormalTexture", "cerrar"); pieza("SetPushedTexture", "GetPushedTexture", "cerrar2")
+	pieza("SetHighlightTexture", "GetHighlightTexture", "cerrar"); b:GetHighlightTexture():SetBlendMode("ADD"); b:GetHighlightTexture():SetAlpha(0.35)
+	return b
 end
