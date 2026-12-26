@@ -45,14 +45,20 @@ local function Podar()
 	end
 end
 
--- precio de mercado propio: el del día más reciente que tenga dato
+-- Precio de mercado propio: el valor central de los mínimos de los últimos 5 días con datos, sin contar hoy.
+-- (2.0) Antes era el mínimo de hoy, que incluye lo que se acaba de ver: cada precio se comparaba consigo mismo.
+-- Devuelve el precio y true si es de días anteriores; con datos solo de hoy, el de hoy y nil.
 function A.PrecioPropio(name)
 	local e = name and DB()[name]
 	if not e then return nil end
-	if e.u and e[e.u] then return e[e.u] end
-	local best, bd
-	for k, v in pairs(e) do if type(k) == "number" and (not bd or k > bd) then best, bd = v, k end end
-	return best
+	local hoy, t = Hoy(), {}
+	for d = hoy - 1, hoy - DIAS + 1, -1 do
+		if e[d] then t[#t + 1] = e[d]; if #t == 5 then break end end
+	end
+	if #t == 0 then return e[hoy] end
+	table.sort(t)
+	local m = math.floor(#t / 2)
+	return #t % 2 == 1 and t[m + 1] or (t[m] + t[m + 1]) / 2, true
 end
 
 function A.HistorialPropio(name, dias)
@@ -75,7 +81,6 @@ end
 local function Estado(txt)
 	if A.SetStatus then A.SetStatus(txt) end
 	S.texto = txt
-	if A.Main and A.Main.dbText then A.Main.dbText:SetText(txt) end
 end
 
 -- ---------------------------------------------------------------- motor
@@ -88,6 +93,7 @@ local function Terminar(cancelado)
 	drv:Hide()
 	if cancelado then
 		Estado("Escaneo cancelado.")
+		if A.UpdateDBText then A.UpdateDBText() end
 		return
 	end
 	Podar()
@@ -140,11 +146,13 @@ drv:SetScript("OnUpdate", function(self, el)
 		if S.modo == "masivo" then
 			if masivo then
 				A.db.ultimoMasivo = time()
+				S.huella = A.Query.Huella()
 				QueryAuctionItems("", nil, nil, 0, 0, 0, 0, 0, 0, true)
 				S.estado, S.enviado = "esperar", GetTime()
 			end
 		elseif puede then
-			QueryAuctionItems("", nil, nil, 0, 0, 0, S.pagina, 0, 0, false)
+			S.huella = A.Query.Huella()
+			QueryAuctionItems("", "", "", nil, nil, nil, S.pagina, nil, nil, false)
 			S.estado, S.enviado = "esperar", GetTime()
 		end
 	elseif S.estado == "esperar" then
@@ -160,9 +168,20 @@ drv:SetScript("OnUpdate", function(self, el)
 	elseif S.estado == "leer" then
 		S.espera = (S.espera or 0) - el
 		if S.espera > 0 then return end
+		-- (2.0) un aviso atrasado no trae la página nueva: antes se leía dos veces la misma y se saltaba otra,
+		-- y el escaneo rápido podía darse por terminado con 50 subastas
+		if (S.idx or 0) == 0 and GetTime() - S.enviado < (S.modo == "masivo" and 15 or S.pagina > 0 and 2 or 0.6) and A.Query.Huella() == S.huella then
+			S.espera = 0.1
+			return
+		end
 		local batch, total = GetNumAuctionItems("list")
 		if S.modo == "masivo" then
 			S.total = batch
+			if batch == 0 then   -- respuesta vacía: no hay nada que guardar, se sigue por páginas
+				S.modo, S.estado, S.pagina = "paginas", "enviar", 0
+				Estado("El escaneo rápido llegó vacío: sigue por páginas...")
+				return
+			end
 			local hasta = math.min(batch, (S.idx or 0) + POR_FOTOGRAMA)
 			Leer((S.idx or 0) + 1, hasta)
 			S.idx = hasta
